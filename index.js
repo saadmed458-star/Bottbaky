@@ -2,6 +2,7 @@ const { Telegraf, Markup } = require('telegraf');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 
 const token = process.env.BOT_TOKEN;
 if (!token) {
@@ -25,6 +26,15 @@ const runYtdlp = (args) =>
 
 function isSupportedUrl(url) {
   return /(tiktok\.com|vm\.tiktok\.com|instagram\.com|facebook\.com|fb\.watch)/i.test(url);
+}
+
+function cleanupSessionFiles(id) {
+  try {
+    const files = fs.readdirSync(tmpDir).filter((f) => f.startsWith(`${id}.`));
+    for (const file of files) {
+      fs.unlinkSync(path.join(tmpDir, file));
+    }
+  } catch (_) {}
 }
 
 bot.start((ctx) =>
@@ -85,11 +95,13 @@ bot.action(/^dl:(.+)$/, async (ctx) => {
 
     const outFile = path.join(tmpDir, files[0]);
     await ctx.replyWithVideo({ source: outFile }, { caption: session.title });
-    fs.unlinkSync(outFile);
+
+    cleanupSessionFiles(id);
     sessions.delete(id);
 
     await ctx.telegram.deleteMessage(ctx.chat.id, statusMsg.message_id).catch(() => {});
   } catch (e) {
+    cleanupSessionFiles(id);
     await ctx.telegram.editMessageText(
       ctx.chat.id,
       statusMsg.message_id,
@@ -98,6 +110,15 @@ bot.action(/^dl:(.+)$/, async (ctx) => {
     );
   }
 });
+
+// خادم HTTP صغير لإبقاء Render Web Service حياً
+const port = process.env.PORT || 10000;
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('OK');
+  })
+  .listen(port, () => console.log(`Health server listening on ${port}`));
 
 bot.launch();
 
